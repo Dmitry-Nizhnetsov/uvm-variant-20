@@ -1,77 +1,107 @@
-"""Этап 1. REPL — минимальный прототип эмулятора командной оболочки."""
+"""Точка входа: GUI-эмулятор оболочки ОС."""
 from __future__ import annotations
 
-import os
-import re
+import argparse
+import getpass
+import socket
+import tkinter as tk
+from tkinter import scrolledtext
 
-VFS_NAME = "my_vfs"
-
-ENV_PATTERN = re.compile(r"\$(\w+)")
-
-
-def expand_env(text: str) -> str:
-    """Раскрывает переменные окружения реальной ОС.
-
-    Пример: "$HOME/dir" -> "/Users/username/dir".
-    """
-    return ENV_PATTERN.sub(lambda m: os.environ.get(m.group(1), ""), text)
+from .parser import ParseError, parse
 
 
-def parse_line(line: str) -> tuple[str, list[str]]:
-    """Разбирает строку на команду и аргументы."""
-    expanded = expand_env(line).strip()
-    if not expanded:
-        return "", []
-    parts = expanded.split()
-    return parts[0], parts[1:]
+class ShellEmulator:
+    """GUI-эмулятор командной оболочки."""
+
+    def __init__(self, root: tk.Tk, vfs_name: str = "vfs"):
+        self.root = root
+        self.vfs_name = vfs_name
+        self.cwd = "/"
+
+        # Заголовок окна на основе реальных данных ОС
+        username = getpass.getuser()
+        hostname = socket.gethostname()
+        self.root.title(f"Эмулятор - [{username}@{hostname}]")
+        self.root.geometry("800x600")
+
+        # Область вывода
+        self.output = scrolledtext.ScrolledText(
+            root, wrap=tk.WORD, state=tk.DISABLED, font=("Consolas", 11)
+        )
+        self.output.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+
+        # Метка приглашения
+        self.prompt_label = tk.Label(root, text=self._prompt(), anchor="w")
+        self.prompt_label.pack(fill=tk.X, padx=5)
+
+        # Поле ввода
+        self.entry = tk.Entry(root, font=("Consolas", 11))
+        self.entry.pack(fill=tk.X, padx=5, pady=(0, 5))
+        self.entry.bind("<Return>", self._on_enter)
+        self.entry.focus_set()
+
+        self._print(f"Добро пожаловать в {self.vfs_name}!")
+        self._print("Введите 'exit' для выхода.\n")
+
+    def _prompt(self) -> str:
+        return f"{self.vfs_name}:{self.cwd}$ "
+
+    def _print(self, text: str) -> None:
+        self.output.configure(state=tk.NORMAL)
+        self.output.insert(tk.END, text + "\n")
+        self.output.see(tk.END)
+        self.output.configure(state=tk.DISABLED)
+
+    def _on_enter(self, event) -> None:
+        line = self.entry.get()
+        self.entry.delete(0, tk.END)
+        if not line.strip():
+            return
+        self._print(f"{self._prompt()}{line}")
+        self._execute(line)
+        self.prompt_label.config(text=self._prompt())
+
+    def _execute(self, line: str) -> None:
+        try:
+            cmd, args = parse(line)
+        except ParseError as exc:
+            self._print(f"Ошибка: {exc}")
+            return
+
+        if cmd == "exit":
+            self.root.destroy()
+            return
+
+        if cmd == "ls":
+            self._print(f"ls: {args} (заглушка)")
+            return
+
+        if cmd == "cd":
+            self._print(f"cd: {args} (заглушка)")
+            return
+
+        self._print(f"Ошибка: неизвестная команда '{cmd}'")
 
 
-def cmd_ls(args: list[str]) -> None:
-    """Заглушка ls — выводит имя и аргументы."""
-    print(f"ls: {args}")
-
-
-def cmd_cd(args: list[str]) -> None:
-    """Заглушка cd — выводит имя и аргументы."""
-    print(f"cd: {args}")
-
-
-def prompt() -> str:
-    """Приглашение содержит имя VFS."""
-    return f"{VFS_NAME}$ "
-
-
-def execute(line: str) -> bool:
-    """Выполняет одну строку. Возвращает False, если нужно выйти."""
-    command, args = parse_line(line)
-
-    if not command:
-        return True
-
-    if command == "exit":
-        print("Выход.")
-        return False
-    elif command == "ls":
-        cmd_ls(args)
-    elif command == "cd":
-        cmd_cd(args)
-    else:
-        print(f"Ошибка: неизвестная команда '{command}'")
-
-    return True
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Эмулятор оболочки ОС")
+    parser.add_argument("--vfs", type=str, help="Путь к VFS")
+    parser.add_argument("--script", type=str, help="Путь к стартовому скрипту")
+    return parser.parse_args()
 
 
 def main() -> None:
-    """Основной цикл REPL."""
-    print(f"Эмулятор запущен. VFS: {VFS_NAME}")
-    while True:
-        try:
-            line = input(prompt())
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-        if not execute(line):
-            break
+    args = parse_args()
+
+    print("=" * 40)
+    print("Параметры запуска:")
+    print(f"  VFS: {args.vfs}")
+    print(f"  Скрипт: {args.script}")
+    print("=" * 40)
+
+    root = tk.Tk()
+    ShellEmulator(root, vfs_name="vfs")
+    root.mainloop()
 
 
 if __name__ == "__main__":
